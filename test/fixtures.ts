@@ -30,12 +30,19 @@ export const SERIES = [
   { id: 9, name: "Other", book_count: 1, cover_url: null },
 ];
 
-export function mockHass(overrides: Partial<HassLike> = {}) {
+/** `count` books titled "Book 01", "Book 02" and so on, all in series `seriesId`. */
+export function manyBooks(count: number, seriesId = 7): Audiobook[] {
+  return Array.from({ length: count }, (_, i) =>
+    book(100 * seriesId + i + 1, `Book ${String(i + 1).padStart(2, "0")}`, String(i + 1), { series: [{ id: seriesId, name: `Series ${seriesId}`, index: String(i + 1) }] }),
+  );
+}
+
+export function mockHass(overrides: Partial<HassLike> = {}, library: () => Audiobook[] = () => SAGA_BOOKS) {
   const callWS = vi.fn(async (msg: Record<string, unknown>) => {
     if (msg.domain === "bookorbit" && msg.service === "get_series") return { response: { series: SERIES } };
     if (msg.domain === "bookorbit" && msg.service === "get_library") {
       const data = msg.service_data as { series?: string; search?: string };
-      const rows = SAGA_BOOKS.filter((b) =>
+      const rows = library().filter((b) =>
         data.series ? b.series.some((s) => String(s.id) === data.series) : b.title!.toLowerCase().includes(data.search ?? ""),
       );
       return { response: { audiobooks: rows } };

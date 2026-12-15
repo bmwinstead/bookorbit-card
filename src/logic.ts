@@ -114,3 +114,29 @@ export function errorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) return String((err as { message: unknown }).message);
   return String(err);
 }
+
+export const DEFAULT_PAGE_SIZE = 10;
+export const MAX_PAGE_SIZE = 50;
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  pageCount: number;
+  /** 1-based position of the first item on the page, 0 when the list is empty. */
+  start: number;
+  /** 1-based position of the last item on the page, 0 when the list is empty. */
+  end: number;
+  total: number;
+}
+
+/** One page of a list. The page number is 1-based and is clamped to the pages that exist. A `pageSize` that is not an integer from 1 to 50 becomes 10. */
+export function paginate<T>(items: T[], page: number, pageSize?: unknown): Page<T> {
+  const size =
+    typeof pageSize === "number" && Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= MAX_PAGE_SIZE ? pageSize : DEFAULT_PAGE_SIZE;
+  const total = items.length;
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(pageCount, Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1));
+  const from = (current - 1) * size;
+  const slice = items.slice(from, from + size);
+  return { items: slice, page: current, pageCount, start: total ? from + 1 : 0, end: from + slice.length, total };
+}

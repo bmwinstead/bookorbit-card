@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlayCall, filterPlayers, formatDuration, indexValue, progressPercent, sortBySeriesIndex } from "../src/logic";
+import { buildPlayCall, filterPlayers, formatDuration, indexValue, paginate, progressPercent, sortBySeriesIndex } from "../src/logic";
 import { SAGA_BOOKS, mockHass } from "./fixtures";
 
 describe("sortBySeriesIndex", () => {
@@ -80,5 +80,50 @@ describe("buildPlayCall", () => {
       target: { entity_id: "media_player.kitchen" },
       service_data: { media_content_id: "bookorbit://audiobook/127", media_content_type: "audiobook" },
     });
+  });
+});
+
+describe("paginate", () => {
+  const nums = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+  it("handles an empty list", () => {
+    expect(paginate([], 1, 10)).toEqual({ items: [], page: 1, pageCount: 1, start: 0, end: 0, total: 0 });
+  });
+
+  it("splits an exact multiple", () => {
+    const p = paginate(nums(20), 2, 10);
+    expect(p).toEqual({ items: nums(20).slice(10), page: 2, pageCount: 2, start: 11, end: 20, total: 20 });
+  });
+
+  it("returns a partial last page", () => {
+    const p = paginate(nums(37), 4, 10);
+    expect(p).toEqual({ items: [31, 32, 33, 34, 35, 36, 37], page: 4, pageCount: 4, start: 31, end: 37, total: 37 });
+  });
+
+  it("clamps a page that is too high", () => {
+    expect(paginate(nums(25), 99, 10)).toMatchObject({ page: 3, start: 21, end: 25 });
+  });
+
+  it("clamps a page that is too low or not a number", () => {
+    expect(paginate(nums(25), 0, 10)).toMatchObject({ page: 1, start: 1, end: 10 });
+    expect(paginate(nums(25), -4, 10)).toMatchObject({ page: 1 });
+    expect(paginate(nums(25), NaN, 10)).toMatchObject({ page: 1 });
+  });
+
+  it("falls back to 10 for an invalid page size", () => {
+    for (const bad of [undefined, 0, -1, 51, 2.5, NaN, "5", null]) {
+      expect(paginate(nums(25), 1, bad), String(bad)).toMatchObject({ pageCount: 3, end: 10 });
+    }
+  });
+
+  it("accepts the limits 1 and 50", () => {
+    expect(paginate(nums(25), 1, 1).pageCount).toBe(25);
+    expect(paginate(nums(120), 1, 50).pageCount).toBe(3);
+  });
+
+  it("does not change the input", () => {
+    const items = nums(5);
+    paginate(items, 1, 2);
+    expect(items).toEqual([1, 2, 3, 4, 5]);
   });
 });

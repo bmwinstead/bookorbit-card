@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/bookorbit-card";
 import type { BookOrbitCard } from "../src/bookorbit-card";
-import { mockHass } from "./fixtures";
+import { manyBooks, mockHass } from "./fixtures";
 
 async function settle(el: BookOrbitCard) {
   for (let i = 0; i < 4; i++) {
@@ -176,5 +176,143 @@ describe("bookorbit-card", () => {
     $(el, ".tile img").dispatchEvent(new Event("error"));
     await settle(el);
     expect($(el, ".tile .ph")).toBeTruthy();
+  });
+
+  describe("pagination", () => {
+    const library = () => [...manyBooks(25, 7), ...manyBooks(15, 9)];
+    const titles = (el: BookOrbitCard) => $$(el, ".book .title").map((t) => t.textContent!.replace(/\s+/g, " ").trim());
+    const label = (el: BookOrbitCard) => $(el, ".pages .title").textContent;
+    const next = (el: BookOrbitCard) => $(el, 'button[aria-label="Next page"]') as HTMLButtonElement;
+    const prev = (el: BookOrbitCard) => $(el, 'button[aria-label="Previous page"]') as HTMLButtonElement;
+
+    it("shows 10 of 25 books on page 1 with the page label", async () => {
+      const { el } = await mount({}, mockHass({}, library));
+      await openSaga(el);
+      expect($$(el, ".book")).toHaveLength(10);
+      expect(titles(el)[0]).toBe("1. Book 01");
+      expect(label(el)).toBe("Page 1 of 3");
+      expect($(el, ".pages .sub").textContent).toBe("1 to 10 of 25");
+      expect(prev(el).disabled).toBe(true);
+      expect(next(el).disabled).toBe(false);
+    });
+
+    it("shows books 11 to 20 after Next and disables Next on the last page", async () => {
+      const { el } = await mount({}, mockHass({}, library));
+      await openSaga(el);
+      next(el).click();
+      await settle(el);
+      expect(titles(el)).toHaveLength(10);
+      expect(titles(el)[0]).toBe("11. Book 11");
+      expect(titles(el)[9]).toBe("20. Book 20");
+      expect(label(el)).toBe("Page 2 of 3");
+      expect(prev(el).disabled).toBe(false);
+      next(el).click();
+      await settle(el);
+      expect($$(el, ".book")).toHaveLength(5);
+      expect(next(el).disabled).toBe(true);
+      prev(el).click();
+      await settle(el);
+      expect(label(el)).toBe("Page 2 of 3");
+    });
+
+    it("hides the controls when all books fit on one page", async () => {
+      const { el } = await mount();
+      await openSaga(el);
+      expect($$(el, ".book")).toHaveLength(7);
+      expect($$(el, ".pager")).toHaveLength(0);
+    });
+
+    it("uses page_size from the config and ignores an invalid one", async () => {
+      const small = await mount({ page_size: 5 }, mockHass({}, library));
+      await openSaga(small.el);
+      expect($$(small.el, ".book")).toHaveLength(5);
+      expect(label(small.el)).toBe("Page 1 of 5");
+      document.body.replaceChildren();
+      const bad = await mount({ page_size: 99 }, mockHass({}, library));
+      await openSaga(bad.el);
+      expect(label(bad.el)).toBe("Page 1 of 3");
+    });
+
+    it("resets to page 1 when another series is opened", async () => {
+      const { el } = await mount({}, mockHass({}, library));
+      await openSaga(el);
+      next(el).click();
+      await settle(el);
+      $(el, 'button[aria-label="Back to all series"]').click();
+      await settle(el);
+      $$(el, ".tile")[1].click();
+      await settle(el);
+      expect(label(el)).toBe("Page 1 of 2");
+      expect(titles(el)[0]).toBe("1. Book 01");
+    });
+
+    it("keeps the page on a reload and moves to the last page when it no longer exists", async () => {
+      let rows = library();
+      const { el } = await mount({}, mockHass({}, () => rows));
+      await openSaga(el);
+      next(el).click();
+      await settle(el);
+      next(el).click();
+      await settle(el);
+      expect(label(el)).toBe("Page 3 of 3");
+      el.remove();
+      document.body.append(el);
+      await settle(el);
+      expect(label(el)).toBe("Page 3 of 3");
+      rows = [...manyBooks(12, 7), ...manyBooks(15, 9)];
+      el.remove();
+      document.body.append(el);
+      await settle(el);
+      expect(label(el)).toBe("Page 2 of 2");
+      expect($$(el, ".book")).toHaveLength(2);
+    });
+
+    it("plays a book from page 2 and keeps the chosen player and now-playing bar", async () => {
+      localStorage.setItem("bookorbit-card:player", "media_player.bedroom");
+      const { el, hass } = await mount({}, mockHass({}, library));
+      await openSaga(el);
+      next(el).click();
+      await settle(el);
+      $$(el, ".book")[0].click();
+      await settle(el);
+      expect(hass.callWS).toHaveBeenLastCalledWith({
+        type: "call_service",
+        domain: "media_player",
+        service: "play_media",
+        target: { entity_id: "media_player.bedroom" },
+        service_data: { media_content_id: "bookorbit://audiobook/711", media_content_type: "audiobook" },
+      });
+      expect($(el, ".who").textContent).toContain("Bedroom HomePod");
+      expect($(el, ".now .title").textContent).toBe("Some Chapter");
+    });
+
+    it("scrolls the top of the list into view when the page changes", async () => {
+      const { el } = await mount({}, mockHass({}, library));
+      await openSaga(el);
+      const scroll = vi.fn();
+      $(el, ".books").scrollIntoView = scroll;
+      next(el).click();
+      await settle(el);
+      expect(scroll).toHaveBeenCalledTimes(1);
+    });
+
+    it("pages search results and goes back to page 1 when the search text changes", async () => {
+      const { el } = await mount({}, mockHass({}, () => manyBooks(25, 7)));
+      const search = async (text: string) => {
+        const input = $(el, ".search") as HTMLInputElement;
+        input.value = text;
+        input.dispatchEvent(new Event("input"));
+        await new Promise((r) => setTimeout(r, 350));
+        await settle(el);
+      };
+      await search("book");
+      expect(label(el)).toBe("Page 1 of 3");
+      next(el).click();
+      await settle(el);
+      expect(label(el)).toBe("Page 2 of 3");
+      await search("boo");
+      expect(label(el)).toBe("Page 1 of 3");
+      expect($(el, ".pages .sub").textContent).toBe("1 to 10 of 25");
+    });
   });
 });

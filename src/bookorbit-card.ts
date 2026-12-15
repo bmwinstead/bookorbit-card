@@ -3,6 +3,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import {
   Audiobook,
   HassLike,
+  Page,
   Player,
   SeriesSummary,
   buildPlayCall,
@@ -10,6 +11,7 @@ import {
   filterPlayers,
   formatDuration,
   matchesQuery,
+  paginate,
   progressPercent,
   seriesIndexOf,
   sortBySeriesIndex,
@@ -36,6 +38,11 @@ const ICONS = {
 const icon = (name: keyof typeof ICONS) =>
   html`<svg viewBox="0 0 24 24" aria-hidden="true">${svg`<path d=${ICONS[name]}></path>`}</svg>`;
 
+interface CardConfig {
+  default_player?: string;
+  page_size?: number;
+}
+
 interface Toast {
   text: string;
   error: boolean;
@@ -51,7 +58,8 @@ declare global {
 export class BookOrbitCard extends LitElement {
   @property({ attribute: false }) hass!: HassLike;
 
-  @state() private _config: { default_player?: string } = {};
+  @state() private _config: CardConfig = {};
+  @state() private _page = 1;
   @state() private _series: SeriesSummary[] | null = null;
   @state() private _open: SeriesSummary | null = null;
   @state() private _books: Audiobook[] | null = null;
@@ -73,7 +81,7 @@ export class BookOrbitCard extends LitElement {
   private _searchTimer?: ReturnType<typeof setTimeout>;
   private _toastTimer?: ReturnType<typeof setTimeout>;
 
-  setConfig(config: { default_player?: string }): void {
+  setConfig(config: CardConfig): void {
     if (!config) throw new Error("Invalid configuration");
     this._config = config;
     this._playerId = this._readStored();
@@ -203,6 +211,7 @@ export class BookOrbitCard extends LitElement {
     this._books = null;
     this._results = null;
     this._query = "";
+    this._page = 1;
     void this._loadBooks(series);
   }
 
@@ -210,14 +219,21 @@ export class BookOrbitCard extends LitElement {
     this._open = null;
     this._books = null;
     this._query = "";
+    this._page = 1;
     void this._loadSeries();
   }
 
   private _onSearch(e: Event): void {
     this._query = (e.target as HTMLInputElement).value;
+    this._page = 1;
     clearTimeout(this._searchTimer);
     if (this._open) return;
     this._searchTimer = setTimeout(() => void this._runSearch(), SEARCH_DELAY_MS);
+  }
+
+  private _goToPage(page: number): void {
+    this._page = page;
+    void this.updateComplete.then(() => this.renderRoot.querySelector(".books")?.scrollIntoView?.({ block: "start" }));
   }
 
   private _choosePlayer(player: Player): void {
@@ -322,6 +338,23 @@ export class BookOrbitCard extends LitElement {
     </li>`;
   }
 
+  private _bookList(books: Audiobook[], seriesId?: SeriesSummary["id"]): TemplateResult {
+    const p = paginate(books, this._page, this._config.page_size);
+    return html`<ul class="books">${p.items.map((b) => this._bookRow(b, seriesId))}</ul>${this._pager(p)}`;
+  }
+
+  private _pager(p: Page<Audiobook>): TemplateResult | typeof nothing {
+    if (p.pageCount < 2) return nothing;
+    return html`<nav class="pager" aria-label="Pagination">
+      <button class="page-btn" ?disabled=${p.page <= 1} @click=${() => this._goToPage(p.page - 1)} aria-label="Previous page">Previous</button>
+      <span class="pages" aria-live="polite">
+        <span class="title">Page ${p.page} of ${p.pageCount}</span>
+        <span class="sub">${p.start} to ${p.end} of ${p.total}</span>
+      </span>
+      <button class="page-btn" ?disabled=${p.page >= p.pageCount} @click=${() => this._goToPage(p.page + 1)} aria-label="Next page">Next</button>
+    </nav>`;
+  }
+
   private _renderSeriesGrid(): TemplateResult {
     const list = (this._series ?? []).filter((s) => matchesQuery([s.name], this._query));
     const searching = this._query.trim().length >= MIN_SEARCH_CHARS;
@@ -344,7 +377,7 @@ export class BookOrbitCard extends LitElement {
       ${searching && this._results
         ? html`<h3>Books</h3>
             ${this._results.length
-              ? html`<ul class="books">${this._results.map((b) => this._bookRow(b))}</ul>`
+              ? this._bookList(this._results)
               : html`<p class="note">No books found.</p>`}`
         : nothing}
     `;
@@ -354,7 +387,7 @@ export class BookOrbitCard extends LitElement {
     const open = this._open!;
     const books = (this._books ?? []).filter((b) => matchesQuery([b.title, ...b.authors, ...b.narrators], this._query));
     return html`${books.length
-      ? html`<ul class="books">${books.map((b) => this._bookRow(b, open.id))}</ul>`
+      ? this._bookList(books, open.id)
       : this._books && !this._loading
         ? html`<p class="note">No books found.</p>`
         : nothing}`;
@@ -636,6 +669,28 @@ export class BookOrbitCard extends LitElement {
       display: block;
       height: 100%;
       background: var(--primary-color);
+    }
+    .pager {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .pages {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .page-btn {
+      min-width: 88px;
+      min-height: 44px;
+      padding: 0 16px;
+      text-align: center;
+      border: 1px solid var(--divider-color);
+      border-radius: 22px;
     }
     .player[aria-pressed="true"] {
       color: var(--primary-color);

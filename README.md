@@ -9,6 +9,7 @@ The card is the front end only. It needs the [BookOrbit integration](https://git
 - A grid of series with covers and book counts.
 - A search box that filters series and books.
 - A series view. Books are in series order (1, 2, 2.1, 2.3, 3, 10). The card shows the cover, title, author, narrator, length and progress.
+- Pages for long lists. See [Pagination](#pagination).
 - A player picker. The card remembers your choice in the browser.
 - A now-playing bar with play or pause, previous, next and a volume slider.
 - It follows the Home Assistant theme, so light and dark themes work.
@@ -41,6 +42,13 @@ default_player: media_player.kitchen_homepod # optional
 | Option | Description |
 | --- | --- |
 | `default_player` | The player to use until you choose one in the card. |
+| `page_size` | The number of books on one page. An integer from 1 to 50. The default is 10. |
+
+## Pagination
+
+The series view and the search results show 10 books on each page. Use **Previous** and **Next** to change the page. The card hides these buttons when all books fit on one page. Set `page_size` to change the number of books on a page. An invalid value becomes 10. The card goes back to page 1 when you open a series, go back, or change the search text.
+
+![The series view on a phone, page 1 of 3](docs/screenshots/series-page-1-phone.png)
 
 ## Notes on players
 

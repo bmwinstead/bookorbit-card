@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/bookorbit-card";
-import type { BookOrbitCard } from "../src/bookorbit-card";
+import { BookOrbitCard } from "../src/bookorbit-card";
 import { manyBooks, manySeries, mockHass } from "./fixtures";
 
 async function settle(el: BookOrbitCard) {
@@ -415,5 +415,84 @@ describe("bookorbit-card", () => {
       await click(el, "Next page");
       expect(scroll).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe("smart scope", () => {
+    const calls = (hass: ReturnType<typeof mockHass>, service: string) =>
+      hass.callWS.mock.calls.map((c) => c[0] as { service: string; service_data: Record<string, unknown> }).filter((m) => m.service === service);
+
+    it("sends no smart_scope when the option is not set", async () => {
+      const { el, hass } = await mount();
+      await openSaga(el);
+      expect(calls(hass, "get_series")[0].service_data).toEqual({});
+      expect(calls(hass, "get_library")[0].service_data).toEqual({ series: "7" });
+      expect(calls(hass, "get_smart_scopes")).toHaveLength(0);
+      expect($(el, ".scope")).toBeNull();
+    });
+
+    it("sends the scope with the series grid, the series view and the search", async () => {
+      const { el, hass } = await mount({ smart_scope: 3 });
+      expect(calls(hass, "get_series")[0].service_data).toEqual({ smart_scope: 3 });
+      const input = $(el, ".search") as HTMLInputElement;
+      input.value = "alp";
+      input.dispatchEvent(new Event("input"));
+      await new Promise((r) => setTimeout(r, 350));
+      await settle(el);
+      expect(calls(hass, "get_library")[0].service_data).toEqual({ search: "alp", smart_scope: 3 });
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+      await settle(el);
+      await openSaga(el);
+      expect(calls(hass, "get_library")[1].service_data).toEqual({ series: "7", smart_scope: 3 });
+      $(el, 'button[aria-label="Back to all series"]').click();
+      await settle(el);
+      expect(calls(hass, "get_series")[1].service_data).toEqual({ smart_scope: 3 });
+    });
+
+    it("sends a scope name as it is", async () => {
+      const { hass } = await mount({ smart_scope: "Favorites" });
+      expect(calls(hass, "get_series")[0].service_data).toEqual({ smart_scope: "Favorites" });
+    });
+
+    it("shows the scope name in a chip", async () => {
+      const { el } = await mount({ smart_scope: "3" });
+      expect($(el, ".scope").textContent).toBe("Scope: Favorites");
+    });
+
+    it("shows the configured value when the scope list does not load", async () => {
+      const hass = mockHass();
+      const ok = hass.callWS.getMockImplementation()!;
+      hass.callWS.mockImplementation(async (msg) => {
+        if (msg.service === "get_smart_scopes") throw new Error("unknown service");
+        return ok(msg);
+      });
+      const { el } = await mount({ smart_scope: 3 }, hass);
+      expect($(el, ".scope").textContent).toBe("Scope: 3");
+      expect($$(el, ".tile")).toHaveLength(2);
+    });
+
+    it("loads the series again when the scope changes", async () => {
+      const { el, hass } = await mount({ smart_scope: 3 });
+      await openSaga(el);
+      el.setConfig({ smart_scope: 5 });
+      await settle(el);
+      expect($(el, ".tile")).not.toBeNull();
+      expect(calls(hass, "get_series").slice(-1)[0].service_data).toEqual({ smart_scope: 5 });
+      expect($(el, ".scope").textContent).toBe("Scope: Unfinished");
+    });
+
+    it("keeps the stored player and falls back to default_player", async () => {
+      localStorage.setItem("bookorbit-card:player", "media_player.bedroom");
+      const config = { smart_scope: 3, default_player: "media_player.kitchen" };
+      const stored = await mount(config);
+      expect($(stored.el, ".who").textContent).toContain("Bedroom HomePod");
+      localStorage.clear();
+      const fallback = await mount(config);
+      expect($(fallback.el, ".who").textContent).toContain("Kitchen HomePod");
+    });
+  });
+
+  it("returns the editor element", () => {
+    expect(BookOrbitCard.getConfigElement().localName).toBe("bookorbit-card-editor");
   });
 });

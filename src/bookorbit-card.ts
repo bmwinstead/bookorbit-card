@@ -1,15 +1,19 @@
 import { LitElement, PropertyValues, TemplateResult, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import "./editor";
 import {
   Audiobook,
+  CardConfig,
   HassLike,
   Page,
   SERIES_PAGE_LIMITS,
   Player,
   SeriesSummary,
+  SmartScope,
   buildPlayCall,
   errorMessage,
   filterPlayers,
+  findScope,
   formatDuration,
   matchesQuery,
   paginate,
@@ -38,12 +42,6 @@ const ICONS = {
 
 const icon = (name: keyof typeof ICONS) =>
   html`<svg viewBox="0 0 24 24" aria-hidden="true">${svg`<path d=${ICONS[name]}></path>`}</svg>`;
-
-interface CardConfig {
-  default_player?: string;
-  page_size?: number;
-  series_page_size?: number;
-}
 
 interface Toast {
   text: string;
@@ -76,6 +74,7 @@ export class BookOrbitCard extends LitElement {
   @state() private _playerId = "";
   @state() private _toast: Toast | null = null;
   @state() private _failed = new Set<string>();
+  @state() private _scopes: SmartScope[] | null = null;
 
   private _players: Player[] = [];
   private _started = false;
@@ -86,8 +85,22 @@ export class BookOrbitCard extends LitElement {
 
   setConfig(config: CardConfig): void {
     if (!config) throw new Error("Invalid configuration");
+    const scopeChanged = this._scope() !== this._scopeOf(config);
     this._config = config;
     this._playerId = this._readStored();
+    if (scopeChanged && this._started) {
+      this._open = null;
+      this._books = null;
+      this._results = null;
+      this._query = "";
+      this._page = this._seriesPage = 1;
+      void this._loadScopes();
+      void this._loadSeries();
+    }
+  }
+
+  static getConfigElement(): HTMLElement {
+    return document.createElement("bookorbit-card-editor");
   }
 
   getCardSize(): number {
@@ -131,10 +144,36 @@ export class BookOrbitCard extends LitElement {
     if (!this._started) {
       this._started = true;
       void this._loadSeries();
+      void this._loadScopes();
     }
   }
 
   // ---- data ----
+
+  private _scopeOf(config: CardConfig): string {
+    return String(config.smart_scope ?? "").trim();
+  }
+
+  private _scope(): string {
+    return this._scopeOf(this._config);
+  }
+
+  /** The `smart_scope` field for get_library and get_series, or nothing when the card shows all books. */
+  private _scopeData(): { smart_scope?: string | number } {
+    const scope = this._scope();
+    return scope ? { smart_scope: this._config.smart_scope } : {};
+  }
+
+  /** Looks up the scope name for the header chip. The chip shows the configured value if this fails. */
+  private async _loadScopes(): Promise<void> {
+    if (!this._scope() || this._scopes) return;
+    try {
+      const r = await this._call<{ smart_scopes: SmartScope[] }>("get_smart_scopes");
+      this._scopes = Array.isArray(r.smart_scopes) ? r.smart_scopes : [];
+    } catch {
+      this._scopes = [];
+    }
+  }
 
   private async _call<T>(service: string, data: Record<string, unknown> = {}): Promise<T> {
     const res = await this.hass.callWS<{ response: T }>({
@@ -165,7 +204,7 @@ export class BookOrbitCard extends LitElement {
 
   private _loadSeries(): Promise<void> {
     return this._guarded(
-      () => this._call<{ series: SeriesSummary[] }>("get_series"),
+      () => this._call<{ series: SeriesSummary[] }>("get_series", this._scopeData()),
       (r) => {
         this._series = r.series;
         this._failed = new Set();
@@ -175,7 +214,7 @@ export class BookOrbitCard extends LitElement {
 
   private _loadBooks(series: SeriesSummary): Promise<void> {
     return this._guarded(
-      () => this._call<{ audiobooks: Audiobook[] }>("get_library", { series: String(series.id) }),
+      () => this._call<{ audiobooks: Audiobook[] }>("get_library", { series: String(series.id), ...this._scopeData() }),
       (r) => {
         this._books = sortBySeriesIndex(r.audiobooks, series.id);
         this._failed = new Set();
@@ -190,7 +229,7 @@ export class BookOrbitCard extends LitElement {
       return;
     }
     await this._guarded(
-      () => this._call<{ audiobooks: Audiobook[] }>("get_library", { search: q }),
+      () => this._call<{ audiobooks: Audiobook[] }>("get_library", { search: q, ...this._scopeData() }),
       (r) => {
         this._results = r.audiobooks;
         this._failed = new Set();
@@ -475,6 +514,9 @@ export class BookOrbitCard extends LitElement {
                 ${icon("speaker")}<span>${player?.name ?? "Choose player"}</span>
               </button>
             </div>
+            ${this._scope()
+              ? html`<p class="scope"><span>Scope: ${findScope(this._scopes ?? [], this._config.smart_scope)?.name ?? this._scope()}</span></p>`
+              : nothing}
             <input
               class="search"
               type="search"
@@ -577,6 +619,22 @@ export class BookOrbitCard extends LitElement {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .scope {
+      margin: 0 0 8px;
+    }
+    .scope span {
+      display: inline-block;
+      max-width: 100%;
+      padding: 2px 10px;
+      font-size: 0.85rem;
+      color: var(--secondary-text-color);
+      border: 1px solid var(--divider-color);
+      border-radius: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      box-sizing: border-box;
     }
     .search {
       width: 100%;

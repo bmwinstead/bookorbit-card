@@ -30,6 +30,11 @@ export const SERIES = [
   { id: 9, name: "Other", book_count: 1, cover_url: null },
 ];
 
+export const SCOPES = [
+  { id: 3, name: "Favorites" },
+  { id: 5, name: "Unfinished" },
+];
+
 /** `count` books titled "Book 01", "Book 02" and so on, all in series `seriesId`. */
 export function manyBooks(count: number, seriesId = 7): Audiobook[] {
   return Array.from({ length: count }, (_, i) =>
@@ -44,6 +49,7 @@ export const manySeries = (count: number) =>
 export function mockHass(overrides: Partial<HassLike> = {}, library: () => Audiobook[] = () => SAGA_BOOKS, series: typeof SERIES = SERIES) {
   const callWS = vi.fn(async (msg: Record<string, unknown>) => {
     if (msg.domain === "bookorbit" && msg.service === "get_series") return { response: { series } };
+    if (msg.domain === "bookorbit" && msg.service === "get_smart_scopes") return { response: { smart_scopes: SCOPES } };
     if (msg.domain === "bookorbit" && msg.service === "get_library") {
       const data = msg.service_data as { series?: string; search?: string };
       const rows = library().filter((b) =>

@@ -1,7 +1,9 @@
 <!doctype html>
 <!-- Screenshot harness. Fake data only. Serve the repo root and open
      /scripts/harness.html?series=1&page=2 for a book list, or
-     /scripts/harness.html?view=series&page=2 for the series grid (all parameters are optional). -->
+     /scripts/harness.html?view=series&page=2 for the series grid, ?scope=Favorites for a smart scope,
+     ?view=editor for the visual editor, or ?view=editor&fail=1 for the editor when get_smart_scopes fails
+     (all parameters are optional). -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -78,14 +80,33 @@
         ...Array.from({ length: 3 }, (_, i) => book(300 + i, i + 1, 3, `Short Story ${i + 1}`)),
       ];
 
+      // A smart scope is a saved filter. Here each scope lists the series it keeps.
+      const scopes = [
+        { id: 1, name: "Favorites", series: [1, 3, 5, 6] },
+        { id: 2, name: "Unfinished", series: [2, 4] },
+      ];
+      const inScope = (scope) => {
+        if (scope == null || scope === "") return () => true;
+        const found = scopes.find((s) => String(s.id) === String(scope) || s.name === scope);
+        return (seriesId) => found?.series.includes(seriesId);
+      };
+
       const hass = {
         callWS: async (msg) => {
-          if (msg.service === "get_series") return { response: { series: seriesList } };
+          const { smart_scope } = msg.service_data ?? {};
+          const keep = inScope(smart_scope);
+          if (msg.service === "get_smart_scopes") {
+            if (params.get("fail")) throw new Error("Service bookorbit.get_smart_scopes not found.");
+            return { response: { smart_scopes: scopes.map(({ id, name }) => ({ id, name })) } };
+          }
+          if (msg.service === "get_series") {
+            return { response: { series: seriesList.filter((s) => keep(s.id)) } };
+          }
           if (msg.service === "get_library") {
             const { series, search } = msg.service_data;
-            const rows = library.filter((b) =>
-              series ? b.series.some((s) => String(s.id) === series) : b.title.toLowerCase().includes(search.toLowerCase()),
-            );
+            const rows = library
+              .filter((b) => b.series.some((s) => keep(s.id)))
+              .filter((b) => (series ? b.series.some((s) => String(s.id) === series) : b.title.toLowerCase().includes(search.toLowerCase())));
             return { response: { audiobooks: rows } };
           }
           return {};
@@ -104,10 +125,23 @@
       };
       localStorage.setItem("bookorbit-card:player", "media_player.bedroom");
 
-      const card = document.createElement("bookorbit-card");
-      card.setConfig({ type: "custom:bookorbit-card" });
+      const config = { type: "custom:bookorbit-card" };
+      const scope = params.get("scope");
+      if (scope) config.smart_scope = /^\d+$/.test(scope) ? Number(scope) : scope;
+      if (params.get("view") === "editor") {
+        config.default_player = "media_player.kitchen";
+        config.page_size = 20;
+      }
+
+      const card = params.get("view") === "editor" ? document.createElement("bookorbit-card-editor") : document.createElement("bookorbit-card");
+      card.setConfig(config);
       card.hass = hass;
       document.body.append(card);
+      if (card.localName === "bookorbit-card-editor") {
+        // Match the width of the Home Assistant card editor panel.
+        card.style.cssText = "display:block;max-width:420px;padding:16px;background:var(--card-background-color);border-radius:12px";
+        card.addEventListener("config-changed", (e) => console.log(JSON.stringify(e.detail.config)));
+      }
 
       const until = async (find) => {
         for (let i = 0; i < 50; i++) {

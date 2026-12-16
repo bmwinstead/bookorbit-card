@@ -40,6 +40,20 @@ export interface HassLike {
   callWS<T>(msg: Record<string, unknown>): Promise<T>;
 }
 
+export interface SmartScope {
+  id: number;
+  name: string;
+}
+
+export interface CardConfig {
+  type?: string;
+  default_player?: string;
+  /** A BookOrbit smart scope, by id or by name. Empty means all books. */
+  smart_scope?: string | number;
+  page_size?: number;
+  series_page_size?: number;
+}
+
 export const PLAYER_PLATFORM = "music_assistant";
 
 /** Parse a series index. Rows carry strings such as "2.1", so a string sort would put "10" before "2". */
@@ -92,6 +106,10 @@ export function filterPlayers(hass: Pick<HassLike, "states" | "entities">): Play
       return { id, name: String(s?.attributes.friendly_name ?? id), state: s?.state ?? "unavailable" };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function findScope(scopes: SmartScope[], value: string | number | undefined): SmartScope | undefined {
+  return scopes.find((s) => String(s.id) === String(value) || s.name === value);
 }
 
 export function buildPlayCall(entityId: string, book: Pick<Audiobook, "ma_media_id">) {

@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- Screenshot harness. Fake data only. Serve the repo root and open
-     /scripts/harness.html?series=1&page=2 (both parameters are optional). -->
+     /scripts/harness.html?series=1&page=2 for a book list, or
+     /scripts/harness.html?view=series&page=2 for the series grid (all parameters are optional). -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -50,6 +51,12 @@
         { id: 1, name: "The Lantern Saga", book_count: 25, cover_url: cover("LS", 200) },
         { id: 2, name: "Harbor Mysteries", book_count: 6, cover_url: cover("HM", 20) },
         { id: 3, name: "Short Stories", book_count: 3, cover_url: cover("SS", 120) },
+        ...Array.from({ length: 22 }, (_, i) => ({
+          id: i + 4,
+          name: `Fictional Series ${i + 4}`,
+          book_count: 2 + (i % 7),
+          cover_url: cover(String(i + 4), ((i + 4) * 47) % 360),
+        })),
       ];
       const book = (id, n, seriesId, title, extra = {}) => ({
         book_id: id,
@@ -111,16 +118,20 @@
       };
       const root = () => card.shadowRoot;
 
-      const seriesId = Number(params.get("series"));
-      if (seriesId) {
-        const tile = await until(() => root().querySelectorAll(".tile")[seriesId - 1]);
-        tile?.click();
-        const pages = Number(params.get("page") || 1);
-        for (let p = 1; p < pages; p++) {
+      const turnPages = async () => {
+        for (let p = 1; p < Number(params.get("page") || 1); p++) {
           const next = await until(() => root().querySelector('button[aria-label="Next page"]:not([disabled])'));
           next?.click();
           await new Promise((r) => setTimeout(r, 100));
         }
+      };
+      if (params.get("view") === "series") await turnPages();
+
+      const seriesId = Number(params.get("series"));
+      if (seriesId) {
+        const tile = await until(() => root().querySelectorAll(".tile")[seriesId - 1]);
+        tile?.click();
+        await turnPages();
       }
     </script>
   </body>

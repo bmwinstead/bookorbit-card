@@ -115,8 +115,14 @@ export function errorMessage(err: unknown): string {
   return String(err);
 }
 
-export const DEFAULT_PAGE_SIZE = 10;
-export const MAX_PAGE_SIZE = 50;
+export interface PageLimits {
+  /** Used when the requested page size is not an integer from 1 to `max`. */
+  fallback: number;
+  max: number;
+}
+
+export const BOOK_PAGE_LIMITS: PageLimits = { fallback: 10, max: 50 };
+export const SERIES_PAGE_LIMITS: PageLimits = { fallback: 12, max: 60 };
 
 export interface Page<T> {
   items: T[];
@@ -129,10 +135,10 @@ export interface Page<T> {
   total: number;
 }
 
-/** One page of a list. The page number is 1-based and is clamped to the pages that exist. A `pageSize` that is not an integer from 1 to 50 becomes 10. */
-export function paginate<T>(items: T[], page: number, pageSize?: unknown): Page<T> {
+/** One page of a list. The page number is 1-based and is clamped to the pages that exist. A `pageSize` that is not an integer from 1 to `limits.max` becomes `limits.fallback`. */
+export function paginate<T>(items: T[], page: number, pageSize?: unknown, limits: PageLimits = BOOK_PAGE_LIMITS): Page<T> {
   const size =
-    typeof pageSize === "number" && Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= MAX_PAGE_SIZE ? pageSize : DEFAULT_PAGE_SIZE;
+    typeof pageSize === "number" && Number.isInteger(pageSize) && pageSize >= 1 && pageSize <= limits.max ? pageSize : limits.fallback;
   const total = items.length;
   const pageCount = Math.max(1, Math.ceil(total / size));
   const current = Math.min(pageCount, Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1));

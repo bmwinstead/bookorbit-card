@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPlayCall, filterPlayers, formatDuration, indexValue, paginate, progressPercent, sortBySeriesIndex } from "../src/logic";
+import { SERIES_PAGE_LIMITS, buildPlayCall, filterPlayers, formatDuration, indexValue, paginate, progressPercent, sortBySeriesIndex } from "../src/logic";
 import { SAGA_BOOKS, mockHass } from "./fixtures";
 
 describe("sortBySeriesIndex", () => {
@@ -119,6 +119,18 @@ describe("paginate", () => {
   it("accepts the limits 1 and 50", () => {
     expect(paginate(nums(25), 1, 1).pageCount).toBe(25);
     expect(paginate(nums(120), 1, 50).pageCount).toBe(3);
+  });
+
+  it("uses the limits it is given", () => {
+    expect(paginate(nums(130), 1, 60, SERIES_PAGE_LIMITS).pageCount).toBe(3);
+    expect(paginate(nums(130), 1, undefined, SERIES_PAGE_LIMITS)).toMatchObject({ pageCount: 11, end: 12 });
+    for (const bad of [0, 61, 2.5, NaN, "5", null]) {
+      expect(paginate(nums(25), 1, bad, SERIES_PAGE_LIMITS), String(bad)).toMatchObject({ pageCount: 3, end: 12 });
+    }
+  });
+
+  it("keeps the book limit of 50 when no limits are given", () => {
+    expect(paginate(nums(130), 1, 60)).toMatchObject({ pageCount: 13, end: 10 });
   });
 
   it("does not change the input", () => {

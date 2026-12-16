@@ -4,6 +4,7 @@ import {
   Audiobook,
   HassLike,
   Page,
+  SERIES_PAGE_LIMITS,
   Player,
   SeriesSummary,
   buildPlayCall,
@@ -41,6 +42,7 @@ const icon = (name: keyof typeof ICONS) =>
 interface CardConfig {
   default_player?: string;
   page_size?: number;
+  series_page_size?: number;
 }
 
 interface Toast {
@@ -60,6 +62,7 @@ export class BookOrbitCard extends LitElement {
 
   @state() private _config: CardConfig = {};
   @state() private _page = 1;
+  @state() private _seriesPage = 1;
   @state() private _series: SeriesSummary[] | null = null;
   @state() private _open: SeriesSummary | null = null;
   @state() private _books: Audiobook[] | null = null;
@@ -210,6 +213,8 @@ export class BookOrbitCard extends LitElement {
     this._open = series;
     this._books = null;
     this._results = null;
+    // The grid page only fits the unfiltered list, so a filtered grid goes back to page 1.
+    if (this._query) this._seriesPage = 1;
     this._query = "";
     this._page = 1;
     void this._loadBooks(series);
@@ -226,14 +231,18 @@ export class BookOrbitCard extends LitElement {
   private _onSearch(e: Event): void {
     this._query = (e.target as HTMLInputElement).value;
     this._page = 1;
+    this._seriesPage = 1;
     clearTimeout(this._searchTimer);
     if (this._open) return;
     this._searchTimer = setTimeout(() => void this._runSearch(), SEARCH_DELAY_MS);
   }
 
-  private _goToPage(page: number): void {
-    this._page = page;
-    void this.updateComplete.then(() => this.renderRoot.querySelector(".books")?.scrollIntoView?.({ block: "start" }));
+  private _goToPage(key: "_page" | "_seriesPage", page: number): void {
+    this[key] = page;
+    // The series grid scrolls to the card itself, so the search box and header show too.
+    void this.updateComplete.then(() =>
+      (key === "_page" ? (this.renderRoot.querySelector(".books") ?? this) : this).scrollIntoView?.({ block: "start" }),
+    );
   }
 
   private _choosePlayer(player: Player): void {
@@ -340,28 +349,29 @@ export class BookOrbitCard extends LitElement {
 
   private _bookList(books: Audiobook[], seriesId?: SeriesSummary["id"]): TemplateResult {
     const p = paginate(books, this._page, this._config.page_size);
-    return html`<ul class="books">${p.items.map((b) => this._bookRow(b, seriesId))}</ul>${this._pager(p)}`;
+    return html`<ul class="books">${p.items.map((b) => this._bookRow(b, seriesId))}</ul>${this._pager(p, "_page")}`;
   }
 
-  private _pager(p: Page<Audiobook>): TemplateResult | typeof nothing {
+  private _pager(p: Page<unknown>, key: "_page" | "_seriesPage"): TemplateResult | typeof nothing {
     if (p.pageCount < 2) return nothing;
     return html`<nav class="pager" aria-label="Pagination">
-      <button class="page-btn" ?disabled=${p.page <= 1} @click=${() => this._goToPage(p.page - 1)} aria-label="Previous page">Previous</button>
+      <button class="page-btn" ?disabled=${p.page <= 1} @click=${() => this._goToPage(key, p.page - 1)} aria-label="Previous page">Previous</button>
       <span class="pages" aria-live="polite">
         <span class="title">Page ${p.page} of ${p.pageCount}</span>
         <span class="sub">${p.start} to ${p.end} of ${p.total}</span>
       </span>
-      <button class="page-btn" ?disabled=${p.page >= p.pageCount} @click=${() => this._goToPage(p.page + 1)} aria-label="Next page">Next</button>
+      <button class="page-btn" ?disabled=${p.page >= p.pageCount} @click=${() => this._goToPage(key, p.page + 1)} aria-label="Next page">Next</button>
     </nav>`;
   }
 
   private _renderSeriesGrid(): TemplateResult {
     const list = (this._series ?? []).filter((s) => matchesQuery([s.name], this._query));
+    const grid = paginate(list, this._seriesPage, this._config.series_page_size, SERIES_PAGE_LIMITS);
     const searching = this._query.trim().length >= MIN_SEARCH_CHARS;
     return html`
       ${list.length
         ? html`<ul class="grid">
-            ${list.map(
+            ${grid.items.map(
               (s) => html`<li>
                 <button class="tile" @click=${() => this._openSeries(s)}>
                   ${this._cover(s.cover_url, `Cover of ${s.name ?? "series"}`, s.name ?? "?")}
@@ -370,7 +380,8 @@ export class BookOrbitCard extends LitElement {
                 </button>
               </li>`,
             )}
-          </ul>`
+          </ul>
+          ${this._pager(grid, "_seriesPage")}`
         : this._series && !this._loading && !searching
           ? html`<p class="note">No series found.</p>`
           : nothing}

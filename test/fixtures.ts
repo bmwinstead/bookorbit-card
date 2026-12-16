@@ -37,9 +37,13 @@ export function manyBooks(count: number, seriesId = 7): Audiobook[] {
   );
 }
 
-export function mockHass(overrides: Partial<HassLike> = {}, library: () => Audiobook[] = () => SAGA_BOOKS) {
+/** `count` series named "Series 01", "Series 02" and so on. */
+export const manySeries = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({ id: i + 1, name: `Series ${String(i + 1).padStart(2, "0")}`, book_count: 3, cover_url: null }));
+
+export function mockHass(overrides: Partial<HassLike> = {}, library: () => Audiobook[] = () => SAGA_BOOKS, series: typeof SERIES = SERIES) {
   const callWS = vi.fn(async (msg: Record<string, unknown>) => {
-    if (msg.domain === "bookorbit" && msg.service === "get_series") return { response: { series: SERIES } };
+    if (msg.domain === "bookorbit" && msg.service === "get_series") return { response: { series } };
     if (msg.domain === "bookorbit" && msg.service === "get_library") {
       const data = msg.service_data as { series?: string; search?: string };
       const rows = library().filter((b) =>

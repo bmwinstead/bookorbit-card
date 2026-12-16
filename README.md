@@ -43,10 +43,15 @@ default_player: media_player.kitchen_homepod # optional
 | --- | --- |
 | `default_player` | The player to use until you choose one in the card. |
 | `page_size` | The number of books on one page. An integer from 1 to 50. The default is 10. |
+| `series_page_size` | The number of series on one page of the series grid. An integer from 1 to 60. The default is 12. |
 
 ## Pagination
 
-The series view and the search results show 10 books on each page. Use **Previous** and **Next** to change the page. The card hides these buttons when all books fit on one page. Set `page_size` to change the number of books on a page. An invalid value becomes 10. The card goes back to page 1 when you open a series, go back, or change the search text.
+The series grid shows 12 series on each page. The series view and the search results show 10 books on each page. Use **Previous** and **Next** to change the page. The card hides these buttons when everything fits on one page. Set `series_page_size` to change the number of series on a page. Set `page_size` to change the number of books on a page. An invalid value becomes the default.
+
+The book pages go back to page 1 when you open a series, go back, or change the search text. The series grid keeps its page when you open a series and go back. It goes back to page 1 when you change the search text.
+
+![The series grid on a phone, page 1 of 3](docs/screenshots/series-grid-page-1-phone.png)
 
 ![The series view on a phone, page 1 of 3](docs/screenshots/series-page-1-phone.png)
 

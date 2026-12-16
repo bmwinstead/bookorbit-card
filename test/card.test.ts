@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../src/bookorbit-card";
 import type { BookOrbitCard } from "../src/bookorbit-card";
-import { manyBooks, mockHass } from "./fixtures";
+import { manyBooks, manySeries, mockHass } from "./fixtures";
 
 async function settle(el: BookOrbitCard) {
   for (let i = 0; i < 4; i++) {
@@ -313,6 +313,107 @@ describe("bookorbit-card", () => {
       await search("boo");
       expect(label(el)).toBe("Page 1 of 3");
       expect($(el, ".pages .sub").textContent).toBe("1 to 10 of 25");
+    });
+  });
+
+  describe("series grid pagination", () => {
+    const grid = (config: Record<string, unknown> = {}, list = manySeries(25)) =>
+      mount(config, mockHass({}, () => manyBooks(5, 1), list));
+    const names = (el: BookOrbitCard) => $$(el, ".tile .title").map((t) => t.textContent);
+    const label = (el: BookOrbitCard) => $(el, ".pages .title").textContent;
+    const click = async (el: BookOrbitCard, name: string) => {
+      ($(el, `button[aria-label="${name}"]`) as HTMLButtonElement).click();
+      await settle(el);
+    };
+
+    it("shows 12 of 25 series on page 1 with the page label", async () => {
+      const { el } = await grid();
+      expect($$(el, ".tile")).toHaveLength(12);
+      expect(names(el)[0]).toBe("Series 01");
+      expect(label(el)).toBe("Page 1 of 3");
+      expect($(el, ".pages .sub").textContent).toBe("1 to 12 of 25");
+      expect(($(el, 'button[aria-label="Previous page"]') as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("shows series 13 to 24 after Next", async () => {
+      const { el } = await grid();
+      await click(el, "Next page");
+      expect(names(el)[0]).toBe("Series 13");
+      expect(names(el)[11]).toBe("Series 24");
+      expect(label(el)).toBe("Page 2 of 3");
+      expect($(el, ".pages .sub").textContent).toBe("13 to 24 of 25");
+    });
+
+    it("returns to the same grid page after opening a series and going back", async () => {
+      const { el } = await grid();
+      await click(el, "Next page");
+      $$(el, ".tile")[0].click();
+      await settle(el);
+      await click(el, "Back to all series");
+      expect(label(el)).toBe("Page 2 of 3");
+      expect(names(el)[0]).toBe("Series 13");
+    });
+
+    it("goes back to page 1 when the search text changes", async () => {
+      const { el } = await grid();
+      await click(el, "Next page");
+      const input = $(el, ".search") as HTMLInputElement;
+      input.value = "series";
+      input.dispatchEvent(new Event("input"));
+      await settle(el);
+      expect(label(el)).toBe("Page 1 of 3");
+      expect(names(el)[0]).toBe("Series 01");
+    });
+
+    it("uses series_page_size and ignores an invalid one", async () => {
+      const small = await grid({ series_page_size: 5 });
+      expect($$(small.el, ".tile")).toHaveLength(5);
+      expect(label(small.el)).toBe("Page 1 of 5");
+      const big = await grid({ series_page_size: 60 }, manySeries(130));
+      expect(label(big.el)).toBe("Page 1 of 3");
+      for (const bad of [0, 61, 2.5, "5"]) {
+        const { el } = await grid({ series_page_size: bad });
+        expect(label(el), String(bad)).toBe("Page 1 of 3");
+      }
+    });
+
+    it("leaves the book page_size alone", async () => {
+      const { el } = await grid({ page_size: 5 });
+      expect($$(el, ".tile")).toHaveLength(12);
+    });
+
+    it("hides the controls when the series fit on one page", async () => {
+      const { el } = await grid({}, manySeries(5));
+      expect($$(el, ".tile")).toHaveLength(5);
+      expect($$(el, ".pager")).toHaveLength(0);
+    });
+
+    it("keeps the page on a reload, clamps it when it is gone, and keeps the player bar", async () => {
+      localStorage.setItem("bookorbit-card:player", "media_player.bedroom");
+      const list = manySeries(25);
+      const { el } = await grid({}, list);
+      await click(el, "Next page");
+      await click(el, "Next page");
+      expect(label(el)).toBe("Page 3 of 3");
+      el.remove();
+      document.body.append(el);
+      await settle(el);
+      expect(label(el)).toBe("Page 3 of 3");
+      list.length = 14;
+      el.remove();
+      document.body.append(el);
+      await settle(el);
+      expect(label(el)).toBe("Page 2 of 2");
+      expect($(el, ".who").textContent).toContain("Bedroom HomePod");
+      expect($(el, ".now .title").textContent).toBe("Some Chapter");
+    });
+
+    it("scrolls the card into view when the page changes", async () => {
+      const { el } = await grid();
+      const scroll = vi.fn();
+      el.scrollIntoView = scroll;
+      await click(el, "Next page");
+      expect(scroll).toHaveBeenCalledTimes(1);
     });
   });
 });
